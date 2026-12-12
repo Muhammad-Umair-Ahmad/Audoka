@@ -44,3 +44,4 @@ npx @tauri-apps/cli icon apps/audoka-desktop/src-tauri/icons/icon.png
 npx @tauri-apps/cli build
 ```
 # Audoka
+# Audoka
