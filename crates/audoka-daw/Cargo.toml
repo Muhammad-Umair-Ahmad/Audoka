@@ -1,0 +1,11 @@
+[package]
+name = "audoka-daw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+audoka-core = { path = "../audoka-core" }
+dirs.workspace = true
+thiserror.workspace = true
+walkdir.workspace = true

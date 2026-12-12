@@ -1,0 +1,13 @@
+[package]
+name = "audoka-als"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+audoka-core = { path = "../audoka-core" }
+flate2.workspace = true
+quick-xml.workspace = true
+rayon.workspace = true
+thiserror.workspace = true
+walkdir.workspace = true

@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/audoka-core",
+    "crates/audoka-als",
+    "crates/audoka-scanner",
+    "crates/audoka-daw",
+    "crates/audoka-backup",
+    "crates/audoka-cli",
+    "apps/audoka-desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+dirs = "5.0"
+flate2 = "1.0"
+plist = "1.7"
+quick-xml = "0.37"
+rayon = "1.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = { version = "0.10", features = ["asm"] }
+thiserror = "2.0"
+toml = "0.8"
+walkdir = "2.5"

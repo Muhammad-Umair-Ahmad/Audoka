@@ -1,0 +1,19 @@
+[package]
+name = "audoka-backup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+audoka-als = { path = "../audoka-als" }
+audoka-core = { path = "../audoka-core" }
+audoka-daw = { path = "../audoka-daw" }
+audoka-scanner = { path = "../audoka-scanner" }
+chrono.workspace = true
+dirs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true

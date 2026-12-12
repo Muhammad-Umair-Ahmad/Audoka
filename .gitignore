@@ -1,0 +1,18 @@
+# Rust build artifacts
+/target/
+
+# Packaged app and installer outputs
+/dist/
+*.dmg
+*.app/
+
+# macOS metadata
+.DS_Store
+
+# Local studio lockfiles and secrets
+audoka.lock
+.env
+.env.*
+
+# Tooling scratch
+.antislop-pixel/

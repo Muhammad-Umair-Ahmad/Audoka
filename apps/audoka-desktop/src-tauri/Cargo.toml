@@ -1,0 +1,20 @@
+[package]
+name = "audoka-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+audoka-als = { path = "../../../crates/audoka-als" }
+audoka-backup = { path = "../../../crates/audoka-backup" }
+audoka-core = { path = "../../../crates/audoka-core" }
+audoka-daw = { path = "../../../crates/audoka-daw" }
+audoka-scanner = { path = "../../../crates/audoka-scanner" }
+chrono.workspace = true
+dirs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }

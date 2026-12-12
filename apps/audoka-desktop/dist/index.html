@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Audoka</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside id="sidebar" class="sidebar" aria-label="Sidebar">
+        <div class="sidebar-top" data-tauri-drag-region>
+          <div class="brand">
+            <svg class="brand-icon" width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <rect x="4" y="4" width="56" height="56" rx="14" fill="#23262F" stroke="rgba(255,255,255,0.14)" stroke-width="2"/>
+              <path d="M18.5 22.5A17 17 0 0 1 45.5 22.5M45.5 41.5A17 17 0 0 1 18.5 41.5" stroke="#94A3B8" stroke-width="3" stroke-linecap="round"/>
+              <rect x="20" y="27" width="3.6" height="10" rx="1.8" fill="#E2E8F0"/>
+              <rect x="25.8" y="21" width="3.6" height="22" rx="1.8" fill="#F59E0B"/>
+              <rect x="31.6" y="16" width="3.6" height="32" rx="1.8" fill="#FBBF24"/>
+              <rect x="37.4" y="22.5" width="3.6" height="19" rx="1.8" fill="#F59E0B"/>
+              <rect x="43.2" y="27.5" width="3.6" height="9" rx="1.8" fill="#E2E8F0"/>
+            </svg>
+            <div class="brand-meta">
+              <span class="brand-title">Audoka</span>
+              <span class="brand-subtitle">Studio Lockfile &amp; Vault</span>
+            </div>
+          </div>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-group-label">Studio</div>
+            <button type="button" class="nav-item active" data-view="overview">
+              <svg class="nav-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="2" y="2.5" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.35"/>
+                <path d="M2 6h12M6 6v7.5" stroke="currentColor" stroke-width="1.35"/>
+              </svg>
+              <span>Overview</span>
+            </button>
+            <button type="button" class="nav-item" data-view="plugins">
+              <svg class="nav-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4.5 2.5v11M8 4.5v7M11.5 3v10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+              </svg>
+              <span>Plugins Vault</span>
+              <span id="nav-badge-plugins" class="nav-count">0</span>
+            </button>
+          </div>
+
+          <div class="nav-group">
+            <div class="nav-group-label">Vault &amp; Recovery</div>
+            <button type="button" class="nav-item" data-view="backup">
+              <svg class="nav-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8 2.5v7m0 0L5.5 7M8 9.5L10.5 7M3 11.5v1a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5v-1" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Backup &amp; Restore</span>
+            </button>
+            <button type="button" class="nav-item" data-view="verify">
+              <svg class="nav-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.35"/>
+                <path d="M5.5 8.2L7.2 9.8L10.7 6.3" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Verify &amp; Rebuild</span>
+            </button>
+          </div>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="live-guard">
+            <span id="ableton-dot" class="status-dot dot-idle" aria-hidden="true"></span>
+            <span id="ableton-status">Checking Ableton Live...</span>
+          </div>
+          <div id="host-meta" class="footer-meta">Host: pending scan</div>
+          <button type="button" id="btn-theme-toggle" class="theme-toggle" aria-label="Toggle light or dark appearance">
+            <span id="theme-label">Appearance: Dark</span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="workspace">
+        <header class="toolbar" data-tauri-drag-region>
+          <div class="toolbar-left">
+            <button type="button" id="btn-mobile-nav" class="btn btn-quiet mobile-only" aria-label="Open navigation" aria-expanded="false">Menu</button>
+            <h1 id="toolbar-title" class="toolbar-title">Overview</h1>
+            <span id="scan-state-label" class="toolbar-state">Idle</span>
+          </div>
+          <div class="toolbar-actions">
+            <button type="button" id="btn-open-export" class="btn btn-secondary">Export audoka.lock</button>
+            <button type="button" id="btn-run-audit" class="btn btn-primary">Scan Studio</button>
+          </div>
+        </header>
+
+        <main class="content">
+          <div id="global-error" class="banner banner-error hidden" role="alert"></div>
+
+          <!-- OVERVIEW -->
+          <section id="view-overview" class="view active" aria-label="Studio Overview">
+            <div class="inset-group overview-hero">
+              <div class="hero-main">
+                <div class="hero-eyebrow">Ableton Live Environment</div>
+                <div id="hero-ableton-version" class="hero-title">Waiting for initial studio scan</div>
+                <div id="hero-user-library" class="hero-sub">User Library path will appear after scan.</div>
+              </div>
+              <div class="hero-metrics">
+                <div class="metric-cell">
+                  <span class="metric-label">Live Sets</span>
+                  <span id="kpi-projects" class="metric-val">--</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-label">Portable</span>
+                  <span id="kpi-portable" class="metric-val">--</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-label">DRM / Helper</span>
+                  <span id="kpi-drm" class="metric-val">--</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-label">Uncollected</span>
+                  <span id="kpi-samples" class="metric-val">--</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="inset-group">
+              <div class="group-header">
+                <div>
+                  <h2>Additional Project Folders</h2>
+                  <p class="group-desc">Include custom folders containing Ableton Live Sets (.als) outside ~/Music/Ableton.</p>
+                </div>
+              </div>
+              <div class="inline-form">
+                <label class="sr-only" for="input-project-roots">Extra Ableton project folders</label>
+                <input id="input-project-roots" type="text" placeholder="/Users/you/Music/StudioProjects, /Volumes/Projects" />
+                <button type="button" id="btn-rescan-roots" class="btn btn-secondary">Apply &amp; Rescan</button>
+              </div>
+            </div>
+
+            <div class="split-panels">
+              <div class="inset-group">
+                <div class="group-header">
+                  <h2>Live Sets (.als)</h2>
+                </div>
+                <div id="overview-projects" class="table-container empty-state">
+                  Click Scan Studio to inspect your Ableton Live Sets.
+                </div>
+              </div>
+
+              <div class="inset-group">
+                <div class="group-header">
+                  <h2>Uncollected External Samples</h2>
+                </div>
+                <div id="overview-samples" class="list-container empty-state">
+                  No scan run yet. External samples outside project folders will appear here.
+                </div>
+              </div>
+            </div>
+
+            <div class="inset-group">
+              <div class="group-header">
+                <h2>Project Plugin Warnings</h2>
+              </div>
+              <div id="overview-broken-refs" class="list-container empty-state">
+                Project-to-installed plugin mismatches (missing plugins, wrong format, or arch conflicts) appear here after scanning.
+              </div>
+            </div>
+          </section>
+
+          <!-- PLUGINS VAULT -->
+          <section id="view-plugins" class="view" aria-label="Plugins Vault">
+            <div class="inset-group">
+              <div class="plugins-controls">
+                <div class="search-wrap">
+                  <label class="sr-only" for="input-plugin-search">Search plugins</label>
+                  <input id="input-plugin-search" type="search" placeholder="Filter by plugin name, format, vendor, or version..." />
+                </div>
+                <div class="segmented" role="tablist" aria-label="Filter plugins by class">
+                  <button type="button" class="seg-btn active" data-filter="all" role="tab" aria-selected="true">All</button>
+                  <button type="button" class="seg-btn" data-filter="portable" role="tab" aria-selected="false">Portable</button>
+                  <button type="button" class="seg-btn" data-filter="drm" role="tab" aria-selected="false">DRM</button>
+                  <button type="button" class="seg-btn" data-filter="x86_64" role="tab" aria-selected="false">Intel x86_64</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="inset-group">
+              <div class="group-header group-header-row">
+                <h2>Installed Audio Plugins</h2>
+                <div class="pager">
+                  <span id="plugins-range" class="pager-info">0 plugins</span>
+                  <button type="button" id="btn-page-prev" class="btn btn-quiet" disabled>Previous</button>
+                  <button type="button" id="btn-page-next" class="btn btn-quiet" disabled>Next</button>
+                </div>
+              </div>
+              <div id="plugins-table-wrap" class="table-container empty-state">
+                Run Scan Studio to index your installed AU, VST3, VST2, and CLAP plugins.
+              </div>
+            </div>
+          </section>
+
+          <!-- BACKUP & RESTORE -->
+          <section id="view-backup" class="view" aria-label="Backup and Restore">
+            <div class="inset-group">
+              <div class="group-header">
+                <h2>Repository Configuration</h2>
+                <p class="group-desc">Snapshots are deduplicated and encrypted with restic. Sync is blocked automatically whenever Ableton Live is running.</p>
+              </div>
+              <div class="settings-rows">
+                <div class="setting-row">
+                  <label for="input-repo">Repository Target</label>
+                  <div class="setting-control">
+                    <input id="input-repo" type="text" placeholder="/Volumes/StudioSSD/audoka-repo or rclone:gdrive:audoka-vault" />
+                    <div class="quick-chips">
+                      <button type="button" class="chip-btn" data-repo-preset="/Volumes/StudioSSD/audoka-repo">External SSD template</button>
+                      <button type="button" class="chip-btn" data-repo-preset="rclone:gdrive:audoka-vault">Google Drive (rclone) template</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <label for="input-pass">Encryption Passphrase</label>
+                  <div class="setting-control">
+                    <input id="input-pass" type="password" placeholder="Required to encrypt and unlock snapshots" />
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <label for="input-extra-samples">Extra Sample Pack Paths</label>
+                  <div class="setting-control">
+                    <input id="input-extra-samples" type="text" placeholder="/Users/you/Music/SamplePacks (comma-separated)" />
+                  </div>
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="button" id="btn-dry-run" class="btn btn-secondary">Dry Run Snapshot</button>
+                <button type="button" id="btn-snapshot" class="btn btn-primary">Create &amp; Push Snapshot</button>
+                <button type="button" id="btn-list-snaps" class="btn btn-secondary">Load Snapshot History</button>
+              </div>
+            </div>
+
+            <div class="split-panels">
+              <div class="inset-group">
+                <div class="group-header">
+                  <h2>Snapshot History</h2>
+                </div>
+                <div id="snapshots-list" class="list-container empty-state">
+                  Enter repository credentials above and click Load Snapshot History.
+                </div>
+              </div>
+
+              <div class="inset-group">
+                <div class="group-header">
+                  <h2>Restore Snapshot</h2>
+                </div>
+                <div class="settings-rows compact-rows">
+                  <div class="setting-row">
+                    <label for="input-snap-id">Snapshot ID</label>
+                    <input id="input-snap-id" type="text" value="latest" />
+                  </div>
+                  <div class="setting-row">
+                    <label for="input-restore-target">Target Folder</label>
+                    <input id="input-restore-target" type="text" placeholder="/Users/you/AudokaRestore" />
+                  </div>
+                </div>
+                <label class="checkbox-row">
+                  <input id="chk-apply-plugins" type="checkbox" checked />
+                  <span>Copy restored portable plugins into ~/Library/Audio/Plug-Ins</span>
+                </label>
+                <div class="form-actions">
+                  <button type="button" id="btn-restore" class="btn btn-secondary">Restore Snapshot</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="inset-group">
+              <div class="group-header">
+                <h2>Operation Log</h2>
+              </div>
+              <pre id="backup-output" class="log-box">Ready. Configure a repository path and passphrase above.</pre>
+            </div>
+          </section>
+
+          <!-- VERIFY & REBUILD -->
+          <section id="view-verify" class="view" aria-label="Verify and Rebuild">
+            <div class="inset-group">
+              <div class="group-header">
+                <h2>Pre-Launch Verification</h2>
+                <p class="group-desc">Compare installed plugins on this machine against an exported audoka.lock file before opening Ableton Live.</p>
+              </div>
+              <div class="inline-form">
+                <label class="sr-only" for="input-lock-path">Path to audoka.lock</label>
+                <input id="input-lock-path" type="text" placeholder="/Users/you/Desktop/audoka.lock" />
+                <button type="button" id="btn-verify-lock" class="btn btn-primary">Verify Machine</button>
+                <button type="button" id="btn-refresh-au" class="btn btn-secondary">Refresh macOS AU Cache</button>
+              </div>
+            </div>
+
+            <div class="split-panels">
+              <div class="inset-group">
+                <div class="group-header">
+                  <h2>Mismatches &amp; Missing Plugins</h2>
+                </div>
+                <div id="verify-mismatches" class="list-container empty-state">
+                  Select an audoka.lock file and click Verify Machine to check exact formats, versions, and architectures.
+                </div>
+              </div>
+
+              <div class="inset-group">
+                <div class="group-header">
+                  <h2>DRM Reinstall Checklist</h2>
+                </div>
+                <div id="verify-drm-checklist" class="list-container empty-state">
+                  Remaining plugins requiring Waves Central, Native Access, Arturia, or iLok activation will be listed here.
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <dialog id="dialog-export" class="modal" aria-labelledby="dialog-export-title">
+      <form id="form-export" method="dialog" class="modal-card">
+        <h2 id="dialog-export-title">Export Studio Lockfile</h2>
+        <p class="group-desc">Save your current Ableton environment, .als plugin dependencies, and installed plugin inventory.</p>
+        <div class="field-stack">
+          <label for="input-export-path">Output File Path</label>
+          <input id="input-export-path" type="text" required placeholder="/Users/you/Desktop/audoka.lock" />
+        </div>
+        <label class="checkbox-row">
+          <input id="chk-export-hash" type="checkbox" />
+          <span>Include SHA-256 binary fingerprints (reads all plugin executables)</span>
+        </label>
+        <div id="export-error" class="banner banner-error hidden" role="alert"></div>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-export" class="btn btn-quiet">Cancel</button>
+          <button type="submit" id="btn-confirm-export" class="btn btn-primary">Save Lockfile</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

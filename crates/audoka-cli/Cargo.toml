@@ -1,0 +1,20 @@
+[package]
+name = "audoka-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "audoka"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+audoka-als = { path = "../audoka-als" }
+audoka-backup = { path = "../audoka-backup" }
+audoka-core = { path = "../audoka-core" }
+audoka-daw = { path = "../audoka-daw" }
+audoka-scanner = { path = "../audoka-scanner" }
+chrono.workspace = true
+clap.workspace = true
+serde_json.workspace = true
