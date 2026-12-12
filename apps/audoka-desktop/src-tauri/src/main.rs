@@ -1,17 +1,29 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use audoka_backup::projects::{
+    capture_project_image, create_new_managed_project, default_local_image_repo,
+    list_project_revisions, load_managed_projects, preflight_managed_project,
+    register_existing_project, remove_managed_project, resolve_project_als_path,
+    ProjectCaptureSummary, ProjectRevisionItem,
+};
 use audoka_backup::{
     collect_studio_lock, list_snapshots, restore_studio_from_snapshot, run_snapshot, BackupConfig,
     ResticSnapshotInfo, RestoreSummary, SnapshotSummary,
 };
 use audoka_core::{
     build_audit_report, host_cpu_arch, verify_lock_against_installed, AudokaLock, CpuArch,
-    InstalledPlugin, PluginMismatch, PortabilityClass, UncollectedSampleWarning, VerifyReport,
+    InstalledPlugin, ManagedProject, PluginMismatch, PortabilityClass, ProjectPreflightReport,
+    UncollectedSampleWarning, VerifyReport,
 };
-use audoka_daw::{is_ableton_running, refresh_macos_audio_unit_cache};
+use audoka_daw::{
+    default_ableton_projects_root, is_ableton_running, launch_ableton,
+    refresh_macos_audio_unit_cache,
+};
 use audoka_scanner::scan_default_plugins_with_options;
 use serde::Serialize;
 use std::path::PathBuf;
+use std::time::Duration;
+use tauri::{Emitter, WindowEvent};
 
 #[derive(Serialize)]
 struct ProjectSummaryDto {
@@ -38,6 +50,22 @@ struct StudioAuditSummaryPayload {
     broken_project_refs: Vec<PluginMismatch>,
 }
 
+#[derive(Serialize)]
+struct DefaultPathsDto {
+    lock_default: String,
+    restore_default: String,
+    projects_parent_default: String,
+    local_vault_default: String,
+}
+
+#[derive(Serialize, Clone)]
+struct SessionEndedEvent {
+    project_id: String,
+    project_name: String,
+    auto_captured: bool,
+    message: String,
+}
+
 fn parse_path_list(items: Vec<String>) -> Vec<PathBuf> {
     items
         .into_iter()
@@ -48,7 +76,7 @@ fn parse_path_list(items: Vec<String>) -> Vec<PathBuf> {
 }
 
 #[tauri::command]
-async fn get_default_paths() -> Result<(String, String), String> {
+async fn get_default_paths() -> Result<DefaultPathsDto, String> {
     let lock_default = dirs::desktop_dir()
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| PathBuf::from("."))
@@ -60,7 +88,199 @@ async fn get_default_paths() -> Result<(String, String), String> {
         .join("AudokaRestore")
         .display()
         .to_string();
-    Ok((lock_default, restore_default))
+    let projects_parent_default = default_ableton_projects_root()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .display()
+        .to_string();
+    let local_vault_default = default_local_image_repo().display().to_string();
+
+    Ok(DefaultPathsDto {
+        lock_default,
+        restore_default,
+        projects_parent_default,
+        local_vault_default,
+    })
+}
+
+#[tauri::command]
+async fn list_managed_projects() -> Result<Vec<ManagedProject>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        load_managed_projects().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn create_project(
+    parent_dir: String,
+    project_name: String,
+) -> Result<ManagedProject, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        create_new_managed_project(&PathBuf::from(parent_dir.trim()), &project_name)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn import_project_path(path: String) -> Result<ManagedProject, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        register_existing_project(&PathBuf::from(path.trim())).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn delete_managed_project(project_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        remove_managed_project(&project_id).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn preflight_project(project_id: String) -> Result<ProjectPreflightReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let projects = load_managed_projects().map_err(|e| e.to_string())?;
+        let proj = projects
+            .into_iter()
+            .find(|p| p.id == project_id)
+            .ok_or_else(|| format!("Project '{}' not found", project_id))?;
+        preflight_managed_project(&proj).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn launch_project_session(
+    app: tauri::AppHandle,
+    project_id: String,
+    repo: String,
+    password: String,
+) -> Result<String, String> {
+    let mut projects = load_managed_projects().map_err(|e| e.to_string())?;
+    let proj = projects
+        .iter_mut()
+        .find(|p| p.id == project_id)
+        .ok_or_else(|| format!("Project '{}' not found", project_id))?;
+    let als_opt = resolve_project_als_path(proj);
+    let proj_name = proj.name.clone();
+    let proj_id_clone = proj.id.clone();
+
+    let launched_app = tauri::async_runtime::spawn_blocking(move || {
+        launch_ableton(als_opt.as_deref()).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    // Background session watcher: zero disk I/O while Ableton is running, auto-captures on exit.
+    let repo_trimmed = repo.trim().to_string();
+    std::thread::spawn(move || {
+        let mut seen_running = false;
+        for _ in 0..20 {
+            if is_ableton_running() {
+                seen_running = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+        if !seen_running {
+            return;
+        }
+        while is_ableton_running() {
+            std::thread::sleep(Duration::from_secs(2));
+        }
+
+        // Ableton has exited: run automatic project image capture if vault credentials exist
+        let (auto_captured, message) = if !repo_trimmed.is_empty() && !password.is_empty() {
+            let cfg = BackupConfig {
+                repository: repo_trimmed,
+                password,
+                extra_sample_dirs: vec![],
+            };
+            match capture_project_image(&cfg, &proj_id_clone, false) {
+                Ok(sum) => (
+                    true,
+                    format!(
+                        "Auto-captured {} ({}) with {} plugins and {} external samples.",
+                        sum.project_name,
+                        sum.revision_tag,
+                        sum.plugins_containerized,
+                        sum.external_samples_captured
+                    ),
+                ),
+                Err(e) => (false, format!("Auto-capture skipped: {}", e)),
+            }
+        } else {
+            (
+                false,
+                "Ableton Live closed. Set a Vault repository and passphrase to enable auto-capture on exit.".to_string(),
+            )
+        };
+
+        let _ = app.emit(
+            "audoka-session-ended",
+            SessionEndedEvent {
+                project_id: proj_id_clone,
+                project_name: proj_name,
+                auto_captured,
+                message,
+            },
+        );
+    });
+
+    Ok(format!("Launched {}", launched_app))
+}
+
+#[tauri::command]
+async fn capture_project_now(
+    project_id: String,
+    repo: String,
+    password: String,
+    dry_run: bool,
+) -> Result<ProjectCaptureSummary, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let repo_trimmed = repo.trim().to_string();
+        if repo_trimmed.is_empty() || password.is_empty() {
+            return Err("Vault repository and passphrase are required.".to_string());
+        }
+        let cfg = BackupConfig {
+            repository: repo_trimmed,
+            password,
+            extra_sample_dirs: vec![],
+        };
+        capture_project_image(&cfg, &project_id, dry_run).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn fetch_project_revisions(
+    project_id: String,
+    repo: String,
+    password: String,
+) -> Result<Vec<ProjectRevisionItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let repo_trimmed = repo.trim().to_string();
+        if repo_trimmed.is_empty() || password.is_empty() {
+            return Err("Vault repository and passphrase are required.".to_string());
+        }
+        let cfg = BackupConfig {
+            repository: repo_trimmed,
+            password,
+            extra_sample_dirs: vec![],
+        };
+        list_project_revisions(&cfg, &project_id).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -248,8 +468,25 @@ async fn refresh_au_cache() -> Result<String, String> {
 
 fn main() {
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                let str_paths: Vec<String> = paths
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect();
+                let _ = window.emit("audoka-files-dropped", str_paths);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_default_paths,
+            list_managed_projects,
+            create_project,
+            import_project_path,
+            delete_managed_project,
+            preflight_project,
+            launch_project_session,
+            capture_project_now,
+            fetch_project_revisions,
             run_studio_audit,
             export_lockfile,
             run_backup_snapshot,

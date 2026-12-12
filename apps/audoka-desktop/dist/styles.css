@@ -713,6 +713,41 @@ tr:last-child td {
   border: 1px solid var(--red);
 }
 
+.banner-session {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid var(--amber);
+}
+
+.drop-zone {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.drop-zone-copy h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.vault-inline-note {
+  color: var(--text-secondary);
+}
+
+.row-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+
+.modal-wide {
+  width: min(600px, 94vw);
+}
+
 /* Modal Dialog */
 .modal {
   border: 1px solid var(--border-strong);

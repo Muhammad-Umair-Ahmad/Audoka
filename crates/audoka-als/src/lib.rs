@@ -43,7 +43,11 @@ pub fn discover_als_files(roots: &[PathBuf]) -> Vec<PathBuf> {
             .into_iter()
             .filter_entry(|e| {
                 let name = e.file_name().to_string_lossy();
-                !(e.file_type().is_dir() && (name == "Backup" || name.starts_with('.')))
+                !(e.file_type().is_dir()
+                    && (name == "Backup"
+                        || name == "Factory Packs"
+                        || name == "User Library"
+                        || name.starts_with('.')))
             })
             .filter_map(Result::ok)
         {

@@ -221,6 +221,29 @@ pub struct VerifyReport {
     pub remaining_drm_checklist: Vec<InstalledPlugin>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManagedProject {
+    pub id: String,
+    pub name: String,
+    pub project_dir: PathBuf,
+    pub als_path: Option<PathBuf>,
+    pub created_at: DateTime<Utc>,
+    pub last_captured_at: Option<DateTime<Utc>>,
+    pub revision_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectPreflightReport {
+    pub project_id: String,
+    pub project_name: String,
+    pub ready_to_launch: bool,
+    pub total_plugins_required: usize,
+    pub matched_plugins_count: usize,
+    pub missing_portable_plugins: Vec<PluginMismatch>,
+    pub missing_drm_or_other: Vec<PluginMismatch>,
+    pub uncollected_samples: Vec<UncollectedSampleWarning>,
+}
+
 /// Evaluates the current studio state before reset (audit).
 pub fn build_audit_report(lock: &AudokaLock) -> AuditReport {
     let mut uncollected_samples = Vec::new();

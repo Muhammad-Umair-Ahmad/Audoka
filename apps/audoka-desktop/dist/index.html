@@ -22,7 +22,7 @@
             </svg>
             <div class="brand-meta">
               <span class="brand-title">Audoka</span>
-              <span class="brand-subtitle">Studio Lockfile &amp; Vault</span>
+              <span class="brand-subtitle">Project Containers &amp; Vault</span>
             </div>
           </div>
         </div>
@@ -30,12 +30,19 @@
         <nav class="sidebar-nav" aria-label="Primary navigation">
           <div class="nav-group">
             <div class="nav-group-label">Studio</div>
-            <button type="button" class="nav-item active" data-view="overview">
+            <button type="button" class="nav-item active" data-view="projects">
+              <svg class="nav-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M2.5 4.2A1.7 1.7 0 0 1 4.2 2.5h2.4l1.3 1.5h3.9a1.7 1.7 0 0 1 1.7 1.7v6.1a1.7 1.7 0 0 1-1.7 1.7H4.2a1.7 1.7 0 0 1-1.7-1.7V4.2Z" stroke="currentColor" stroke-width="1.35"/>
+              </svg>
+              <span>Projects</span>
+              <span id="nav-badge-projects" class="nav-count">0</span>
+            </button>
+            <button type="button" class="nav-item" data-view="overview">
               <svg class="nav-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <rect x="2" y="2.5" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.35"/>
                 <path d="M2 6h12M6 6v7.5" stroke="currentColor" stroke-width="1.35"/>
               </svg>
-              <span>Overview</span>
+              <span>Studio Overview</span>
             </button>
             <button type="button" class="nav-item" data-view="plugins">
               <svg class="nav-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -80,20 +87,50 @@
         <header class="toolbar" data-tauri-drag-region>
           <div class="toolbar-left">
             <button type="button" id="btn-mobile-nav" class="btn btn-quiet mobile-only" aria-label="Open navigation" aria-expanded="false">Menu</button>
-            <h1 id="toolbar-title" class="toolbar-title">Overview</h1>
+            <h1 id="toolbar-title" class="toolbar-title">Projects</h1>
             <span id="scan-state-label" class="toolbar-state">Idle</span>
           </div>
           <div class="toolbar-actions">
+            <button type="button" id="btn-new-project" class="btn btn-primary">New Project</button>
             <button type="button" id="btn-open-export" class="btn btn-secondary">Export audoka.lock</button>
-            <button type="button" id="btn-run-audit" class="btn btn-primary">Scan Studio</button>
+            <button type="button" id="btn-run-audit" class="btn btn-secondary">Scan Studio</button>
           </div>
         </header>
 
         <main class="content">
           <div id="global-error" class="banner banner-error hidden" role="alert"></div>
+          <div id="session-banner" class="banner banner-session hidden" role="status"></div>
 
-          <!-- OVERVIEW -->
-          <section id="view-overview" class="view active" aria-label="Studio Overview">
+          <!-- PROJECTS HUB (DEFAULT) -->
+          <section id="view-projects" class="view active" aria-label="Managed Projects">
+            <div id="drop-zone" class="inset-group drop-zone">
+              <div class="drop-zone-copy">
+                <h2>Drop an Ableton .als file or Project folder anywhere in this window</h2>
+                <p class="group-desc">Audoka containerizes the project folder, all referenced plugins (portable and DRM), external samples, presets, and preferences into a deduplicated versioned image, then launches Ableton and auto-captures when you close it.</p>
+              </div>
+              <div class="inline-form">
+                <label class="sr-only" for="input-import-path">Import existing project path</label>
+                <input id="input-import-path" type="text" placeholder="/Users/you/Music/Ableton/MySong Project or MySong.als" />
+                <button type="button" id="btn-import-path" class="btn btn-secondary">Import Project</button>
+              </div>
+            </div>
+
+            <div class="inset-group">
+              <div class="group-header group-header-row">
+                <div>
+                  <h2>Containerized Projects</h2>
+                  <p class="group-desc">Launch any project through Audoka to run plugin preflight verification and auto-capture on exit.</p>
+                </div>
+                <div class="vault-inline-note mono" id="projects-vault-note">Vault: configure in Backup &amp; Restore</div>
+              </div>
+              <div id="managed-projects-list" class="table-container empty-state">
+                No projects added yet. Click New Project or drag an existing Ableton Project folder into this window.
+              </div>
+            </div>
+          </section>
+
+          <!-- STUDIO OVERVIEW -->
+          <section id="view-overview" class="view" aria-label="Studio Overview">
             <div class="inset-group overview-hero">
               <div class="hero-main">
                 <div class="hero-eyebrow">Ableton Live Environment</div>
@@ -124,7 +161,7 @@
               <div class="group-header">
                 <div>
                   <h2>Additional Project Folders</h2>
-                  <p class="group-desc">Include custom folders containing Ableton Live Sets (.als) outside ~/Music/Ableton.</p>
+                  <p class="group-desc">Include custom folders containing Ableton Live Sets (.als) outside ~/Music/Ableton (Factory Packs and Backup folders are skipped automatically).</p>
                 </div>
               </div>
               <div class="inline-form">
@@ -137,7 +174,7 @@
             <div class="split-panels">
               <div class="inset-group">
                 <div class="group-header">
-                  <h2>Live Sets (.als)</h2>
+                  <h2>Discovered Live Sets (.als)</h2>
                 </div>
                 <div id="overview-projects" class="table-container empty-state">
                   Click Scan Studio to inspect your Ableton Live Sets.
@@ -200,24 +237,25 @@
           <section id="view-backup" class="view" aria-label="Backup and Restore">
             <div class="inset-group">
               <div class="group-header">
-                <h2>Repository Configuration</h2>
-                <p class="group-desc">Snapshots are deduplicated and encrypted with restic. Sync is blocked automatically whenever Ableton Live is running.</p>
+                <h2>Shared Deduplicated Image Vault</h2>
+                <p class="group-desc">Used by both per-project auto-capture and full-studio snapshots. Shared plugins and samples are stored once across all songs via restic.</p>
               </div>
               <div class="settings-rows">
                 <div class="setting-row">
                   <label for="input-repo">Repository Target</label>
                   <div class="setting-control">
-                    <input id="input-repo" type="text" placeholder="/Volumes/StudioSSD/audoka-repo or rclone:gdrive:audoka-vault" />
+                    <input id="input-repo" type="text" placeholder="/Users/you/.audoka/vault-repo or rclone:gdrive:audoka-vault" />
                     <div class="quick-chips">
-                      <button type="button" class="chip-btn" data-repo-preset="/Volumes/StudioSSD/audoka-repo">External SSD template</button>
-                      <button type="button" class="chip-btn" data-repo-preset="rclone:gdrive:audoka-vault">Google Drive (rclone) template</button>
+                      <button type="button" id="chip-local-vault" class="chip-btn" data-repo-preset="">Local Vault</button>
+                      <button type="button" class="chip-btn" data-repo-preset="/Volumes/StudioSSD/audoka-repo">External SSD</button>
+                      <button type="button" class="chip-btn" data-repo-preset="rclone:gdrive:audoka-vault">Google Drive (rclone)</button>
                     </div>
                   </div>
                 </div>
                 <div class="setting-row">
                   <label for="input-pass">Encryption Passphrase</label>
                   <div class="setting-control">
-                    <input id="input-pass" type="password" placeholder="Required to encrypt and unlock snapshots" />
+                    <input id="input-pass" type="password" placeholder="Required to encrypt and unlock images" />
                   </div>
                 </div>
                 <div class="setting-row">
@@ -228,8 +266,8 @@
                 </div>
               </div>
               <div class="form-actions">
-                <button type="button" id="btn-dry-run" class="btn btn-secondary">Dry Run Snapshot</button>
-                <button type="button" id="btn-snapshot" class="btn btn-primary">Create &amp; Push Snapshot</button>
+                <button type="button" id="btn-dry-run" class="btn btn-secondary">Dry Run Full Studio Snapshot</button>
+                <button type="button" id="btn-snapshot" class="btn btn-primary">Create Full Studio Snapshot</button>
                 <button type="button" id="btn-list-snaps" class="btn btn-secondary">Load Snapshot History</button>
               </div>
             </div>
@@ -315,6 +353,58 @@
       </div>
     </div>
 
+    <!-- NEW PROJECT MODAL -->
+    <dialog id="dialog-new-project" class="modal" aria-labelledby="dialog-new-project-title">
+      <form id="form-new-project" method="dialog" class="modal-card">
+        <h2 id="dialog-new-project-title">New Containerized Project</h2>
+        <p class="group-desc">Creates a clean Ableton Project directory, tracks it in Audoka, and launches Ableton Live.</p>
+        <div class="field-stack">
+          <label for="input-new-proj-name">Project Name</label>
+          <input id="input-new-proj-name" type="text" required placeholder="Midnight Session" />
+        </div>
+        <div class="field-stack">
+          <label for="input-new-proj-parent">Parent Folder</label>
+          <input id="input-new-proj-parent" type="text" required placeholder="/Users/you/Music/Ableton" />
+        </div>
+        <label class="checkbox-row">
+          <input id="chk-new-proj-launch" type="checkbox" checked />
+          <span>Launch Ableton Live immediately and auto-capture on close</span>
+        </label>
+        <div id="new-proj-error" class="banner banner-error hidden" role="alert"></div>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-new-proj" class="btn btn-quiet">Cancel</button>
+          <button type="submit" id="btn-confirm-new-proj" class="btn btn-primary">Create Project</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- PREFLIGHT GATE MODAL -->
+    <dialog id="dialog-preflight" class="modal modal-wide" aria-labelledby="dialog-preflight-title">
+      <div class="modal-card">
+        <h2 id="dialog-preflight-title">Project Preflight Check</h2>
+        <p id="preflight-summary" class="group-desc">Checking plugins and samples...</p>
+        <div id="preflight-details" class="list-container"></div>
+        <div class="modal-actions">
+          <button type="button" id="btn-preflight-close" class="btn btn-quiet">Cancel</button>
+          <button type="button" id="btn-preflight-recheck" class="btn btn-secondary">Refresh &amp; Recheck</button>
+          <button type="button" id="btn-preflight-launch" class="btn btn-primary">Launch Ableton</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- PROJECT REVISIONS MODAL -->
+    <dialog id="dialog-revisions" class="modal modal-wide" aria-labelledby="dialog-revisions-title">
+      <div class="modal-card">
+        <h2 id="dialog-revisions-title">Project Version History</h2>
+        <p id="revisions-sub" class="group-desc">Deduplicated snapshots saved for this project.</p>
+        <div id="revisions-list" class="list-container empty-state">Loading revisions...</div>
+        <div class="modal-actions">
+          <button type="button" id="btn-revisions-close" class="btn btn-primary">Done</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- EXPORT LOCKFILE MODAL -->
     <dialog id="dialog-export" class="modal" aria-labelledby="dialog-export-title">
       <form id="form-export" method="dialog" class="modal-card">
         <h2 id="dialog-export-title">Export Studio Lockfile</h2>

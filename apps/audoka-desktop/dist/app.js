@@ -2,11 +2,17 @@ const invoke =
   window.__TAURI__ && window.__TAURI__.core
     ? window.__TAURI__.core.invoke
     : null;
+const listen =
+  window.__TAURI__ && window.__TAURI__.event
+    ? window.__TAURI__.event.listen
+    : null;
 
 const PAGE_SIZE = 75;
 
 const state = {
   audit: null,
+  managedProjects: [],
+  activePreflightProjectId: null,
   filteredPlugins: [],
   filterKind: "all",
   searchQuery: "",
@@ -16,7 +22,8 @@ const state = {
 };
 
 const VIEW_TITLES = {
-  overview: "Overview",
+  projects: "Projects",
+  overview: "Studio Overview",
   plugins: "Plugins Vault",
   backup: "Backup & Restore",
   verify: "Verify & Rebuild",
@@ -27,11 +34,22 @@ function showToast(message) {
   el.textContent = message;
   el.classList.add("show");
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => el.classList.remove("show"), 3600);
+  showToast._timer = setTimeout(() => el.classList.remove("show"), 4200);
 }
 
 function setGlobalError(msg) {
   const el = document.getElementById("global-error");
+  if (!msg) {
+    el.textContent = "";
+    el.classList.add("hidden");
+  } else {
+    el.textContent = msg;
+    el.classList.remove("hidden");
+  }
+}
+
+function setSessionBanner(msg) {
+  const el = document.getElementById("session-banner");
   if (!msg) {
     el.textContent = "";
     el.classList.add("hidden");
@@ -73,6 +91,251 @@ function closeMobileSidebar() {
   if (sidebar.classList.contains("open")) {
     sidebar.classList.remove("open");
     trigger.setAttribute("aria-expanded", "false");
+  }
+}
+
+function getVaultCredentials() {
+  const repo = document.getElementById("input-repo").value.trim();
+  const password = document.getElementById("input-pass").value;
+  return { repo, password };
+}
+
+function updateVaultNote() {
+  const { repo, password } = getVaultCredentials();
+  const el = document.getElementById("projects-vault-note");
+  if (repo && password) {
+    el.textContent = `Vault ready: ${repo}`;
+  } else if (repo) {
+    el.textContent = `Vault: ${repo} (enter passphrase in Backup & Restore)`;
+  } else {
+    el.textContent = "Vault: configure in Backup & Restore";
+  }
+}
+
+async function refreshManagedProjects() {
+  if (!invoke) return;
+  try {
+    const list = await invoke("list_managed_projects");
+    state.managedProjects = list || [];
+    document.getElementById("nav-badge-projects").textContent = state.managedProjects.length;
+    renderManagedProjects();
+  } catch (err) {
+    setGlobalError(`Failed to load managed projects: ${err}`);
+  }
+}
+
+function renderManagedProjects() {
+  const container = document.getElementById("managed-projects-list");
+  if (!state.managedProjects || state.managedProjects.length === 0) {
+    container.className = "table-container empty-state";
+    container.textContent =
+      "No projects added yet. Click New Project or drag an existing Ableton Project folder or .als file into this window.";
+    return;
+  }
+
+  container.className = "table-container";
+  const rows = state.managedProjects
+    .map((p) => {
+      const revBadge =
+        p.revision_count > 0
+          ? `<span class="badge badge-ok">v${p.revision_count}</span>`
+          : '<span class="badge badge-warn">Not captured</span>';
+      return `<tr>
+        <td title="${escapeHtml(p.project_dir)}">
+          <strong>${escapeHtml(p.name)}</strong>
+          <span class="mono sample-path">${escapeHtml(p.project_dir)}</span>
+        </td>
+        <td class="cell-badge">${revBadge}</td>
+        <td class="cell-badge">
+          <div class="row-actions">
+            <button type="button" class="btn btn-primary proj-open-btn" data-id="${escapeHtml(p.id)}">Open in Ableton</button>
+            <button type="button" class="btn btn-secondary proj-cap-btn" data-id="${escapeHtml(p.id)}">Capture</button>
+            <button type="button" class="btn btn-quiet proj-hist-btn" data-id="${escapeHtml(p.id)}">History</button>
+            <button type="button" class="btn btn-quiet proj-del-btn" data-id="${escapeHtml(p.id)}">Remove</button>
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  container.innerHTML = `<table>
+    <colgroup>
+      <col style="width: 44%" />
+      <col style="width: 112px" />
+      <col style="width: 320px" />
+    </colgroup>
+    <thead><tr><th>Project</th><th class="cell-badge">Image</th><th class="cell-badge" style="text-align:right">Actions</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+
+  container.querySelectorAll(".proj-open-btn").forEach((btn) => {
+    btn.addEventListener("click", () => openProjectWithPreflight(btn.dataset.id));
+  });
+  container.querySelectorAll(".proj-cap-btn").forEach((btn) => {
+    btn.addEventListener("click", () => captureProject(btn.dataset.id));
+  });
+  container.querySelectorAll(".proj-hist-btn").forEach((btn) => {
+    btn.addEventListener("click", () => openProjectRevisions(btn.dataset.id));
+  });
+  container.querySelectorAll(".proj-del-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await invoke("delete_managed_project", { projectId: btn.dataset.id });
+        await refreshManagedProjects();
+        showToast("Removed project from Audoka list (files on disk untouched).");
+      } catch (err) {
+        showToast(`Remove error: ${err}`);
+      }
+    });
+  });
+}
+
+async function openProjectWithPreflight(projectId) {
+  if (!invoke) return;
+  state.activePreflightProjectId = projectId;
+  const dialog = document.getElementById("dialog-preflight");
+  const summaryEl = document.getElementById("preflight-summary");
+  const detailsEl = document.getElementById("preflight-details");
+  const launchBtn = document.getElementById("btn-preflight-launch");
+
+  summaryEl.textContent = "Checking project plugins and external samples...";
+  detailsEl.innerHTML = "";
+  launchBtn.disabled = true;
+  if (!dialog.open) dialog.showModal();
+
+  try {
+    const rep = await invoke("preflight_project", { projectId });
+    launchBtn.disabled = false;
+
+    if (rep.ready_to_launch && rep.uncollected_samples.length === 0) {
+      summaryEl.textContent = `${rep.project_name}: All ${rep.matched_plugins_count} required plugins match this Mac.`;
+      detailsEl.innerHTML =
+        '<div class="list-item"><span class="badge badge-ok">Ready</span> Safe to open in Ableton Live.</div>';
+      launchBtn.textContent = "Launch Ableton";
+    } else {
+      const missingCount =
+        rep.missing_portable_plugins.length + rep.missing_drm_or_other.length;
+      summaryEl.textContent = `${rep.project_name}: ${rep.matched_plugins_count}/${rep.total_plugins_required} plugins matched, ${missingCount} missing/mismatched, ${rep.uncollected_samples.length} external samples.`;
+      const rows = [];
+      for (const m of rep.missing_portable_plugins) {
+        rows.push(
+          `<div class="list-item"><span class="badge badge-warn">Portable ${escapeHtml(
+            m.expected_format
+          )}</span> <strong>${escapeHtml(m.expected_name)}</strong> (${escapeHtml(
+            formatIssue(m.issue)
+          )})</div>`
+        );
+      }
+      for (const m of rep.missing_drm_or_other) {
+        rows.push(
+          `<div class="list-item"><span class="badge badge-err">DRM ${escapeHtml(
+            m.expected_format
+          )}</span> <strong>${escapeHtml(m.expected_name)}</strong> (${escapeHtml(
+            formatIssue(m.issue)
+          )})</div>`
+        );
+      }
+      for (const s of rep.uncollected_samples.slice(0, 12)) {
+        rows.push(
+          `<div class="list-item"><span class="badge badge-warn">External sample</span> <span class="mono">${escapeHtml(
+            s.sample_path
+          )}</span></div>`
+        );
+      }
+      detailsEl.innerHTML = rows.join("");
+      launchBtn.textContent = missingCount > 0 ? "Launch Anyway" : "Launch Ableton";
+    }
+  } catch (err) {
+    summaryEl.textContent = `Preflight error: ${err}`;
+    launchBtn.disabled = false;
+    launchBtn.textContent = "Launch Anyway";
+  }
+}
+
+async function launchProject(projectId) {
+  if (!invoke) return;
+  const { repo, password } = getVaultCredentials();
+  const proj = state.managedProjects.find((p) => p.id === projectId);
+  try {
+    const res = await invoke("launch_project_session", { projectId, repo, password });
+    showToast(res);
+    setSessionBanner(
+      `Ableton Live session active for "${proj ? proj.name : projectId}". Zero background disk I/O during session; Audoka will auto-capture a new revision when you close Ableton.`
+    );
+  } catch (err) {
+    setGlobalError(`Launch failed: ${err}`);
+  }
+}
+
+async function captureProject(projectId) {
+  if (!invoke) return;
+  const { repo, password } = getVaultCredentials();
+  if (!repo || !password) {
+    switchView("backup");
+    showToast("Set your Vault repository and passphrase first to capture project images.");
+    return;
+  }
+  showToast("Capturing complete project image (project + all plugins + samples + presets)...");
+  try {
+    const sum = await invoke("capture_project_now", {
+      projectId,
+      repo,
+      password,
+      dryRun: false,
+    });
+    showToast(
+      `Captured ${sum.project_name} (${sum.revision_tag}): ${sum.plugins_containerized} plugins, ${sum.external_samples_captured} external samples.`
+    );
+    await refreshManagedProjects();
+  } catch (err) {
+    setGlobalError(`Project capture failed: ${err}`);
+  }
+}
+
+async function openProjectRevisions(projectId) {
+  if (!invoke) return;
+  const { repo, password } = getVaultCredentials();
+  if (!repo || !password) {
+    switchView("backup");
+    showToast("Set your Vault repository and passphrase to view project revisions.");
+    return;
+  }
+  const dialog = document.getElementById("dialog-revisions");
+  const listEl = document.getElementById("revisions-list");
+  listEl.className = "list-container empty-state";
+  listEl.textContent = "Loading project version history...";
+  dialog.showModal();
+
+  try {
+    const revs = await invoke("fetch_project_revisions", { projectId, repo, password });
+    if (!revs || revs.length === 0) {
+      listEl.textContent = "No captured revisions yet for this project.";
+      return;
+    }
+    listEl.className = "list-container";
+    listEl.innerHTML = revs
+      .map((r) => {
+        const verTag = (r.tags || []).find((t) => t.startsWith("v")) || r.short_id;
+        return `<div class="list-item" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div><span class="badge badge-ok">${escapeHtml(verTag)}</span> <strong class="mono">${escapeHtml(
+          r.short_id
+        )}</strong> <span class="mono">${escapeHtml(r.time)}</span></div>
+          <button type="button" class="btn btn-secondary rev-restore-btn" data-snap="${escapeHtml(
+            r.short_id
+          )}">Restore</button>
+        </div>`;
+      })
+      .join("");
+    listEl.querySelectorAll(".rev-restore-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.getElementById("input-snap-id").value = b.dataset.snap;
+        dialog.close();
+        switchView("backup");
+        showToast(`Selected revision ${b.dataset.snap} for restore.`);
+      });
+    });
+  } catch (err) {
+    listEl.textContent = `Failed to load revisions: ${err}`;
   }
 }
 
@@ -145,7 +408,7 @@ function renderProjectsTable(projects) {
   if (!projects || projects.length === 0) {
     container.className = "table-container empty-state";
     container.textContent =
-      "No .als projects found. Add a project folder above and click Apply & Rescan.";
+      "No user .als projects discovered yet. Add a project folder above or drag projects into the Projects tab.";
     return;
   }
   container.className = "table-container";
@@ -274,9 +537,10 @@ function renderPluginsPage() {
   wrap.className = "table-container";
   const rows = slice
     .map((p) => {
-      const helper = p.portability && p.portability.drm_helper
-        ? p.portability.drm_helper.helper_name
-        : null;
+      const helper =
+        p.portability && p.portability.drm_helper
+          ? p.portability.drm_helper.helper_name
+          : null;
       const classBadge = helper
         ? `<span class="badge badge-warn" title="${escapeHtml(helper)}">${escapeHtml(helper)}</span>`
         : '<span class="badge badge-ok">Portable</span>';
@@ -315,6 +579,100 @@ function formatIssue(issue) {
     return `Installed version: ${issue.version_mismatch.installed_version || "unknown"}`;
   }
   return "Mismatch";
+}
+
+function setupProjectHubControls() {
+  const newDialog = document.getElementById("dialog-new-project");
+  const openNewBtn = document.getElementById("btn-new-project");
+  const cancelNewBtn = document.getElementById("btn-cancel-new-proj");
+  const newForm = document.getElementById("form-new-project");
+  const newErr = document.getElementById("new-proj-error");
+
+  openNewBtn.addEventListener("click", () => {
+    newErr.classList.add("hidden");
+    document.getElementById("input-new-proj-name").value = "";
+    newDialog.showModal();
+  });
+  cancelNewBtn.addEventListener("click", () => newDialog.close());
+
+  newForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!invoke) return;
+    const projectName = document.getElementById("input-new-proj-name").value.trim();
+    const parentDir = document.getElementById("input-new-proj-parent").value.trim();
+    const launchNow = document.getElementById("chk-new-proj-launch").checked;
+    try {
+      const created = await invoke("create_project", { parentDir, projectName });
+      newDialog.close();
+      await refreshManagedProjects();
+      showToast(`Created project ${created.name}`);
+      if (launchNow) {
+        await launchProject(created.id);
+      }
+    } catch (err) {
+      newErr.textContent = `Create failed: ${err}`;
+      newErr.classList.remove("hidden");
+    }
+  });
+
+  document.getElementById("btn-import-path").addEventListener("click", async () => {
+    if (!invoke) return;
+    const path = document.getElementById("input-import-path").value.trim();
+    if (!path) return;
+    try {
+      const imported = await invoke("import_project_path", { path });
+      document.getElementById("input-import-path").value = "";
+      await refreshManagedProjects();
+      showToast(`Imported ${imported.name} into Audoka.`);
+    } catch (err) {
+      setGlobalError(`Import failed: ${err}`);
+    }
+  });
+
+  const preflightDialog = document.getElementById("dialog-preflight");
+  document.getElementById("btn-preflight-close").addEventListener("click", () => preflightDialog.close());
+  document.getElementById("btn-preflight-recheck").addEventListener("click", () => {
+    if (state.activePreflightProjectId) {
+      openProjectWithPreflight(state.activePreflightProjectId);
+    }
+  });
+  document.getElementById("btn-preflight-launch").addEventListener("click", async () => {
+    const id = state.activePreflightProjectId;
+    preflightDialog.close();
+    if (id) await launchProject(id);
+  });
+
+  document.getElementById("btn-revisions-close").addEventListener("click", () => {
+    document.getElementById("dialog-revisions").close();
+  });
+
+  if (listen) {
+    listen("audoka-files-dropped", async (event) => {
+      const paths = event.payload || [];
+      let count = 0;
+      for (const p of paths) {
+        try {
+          await invoke("import_project_path", { path: p });
+          count += 1;
+        } catch (err) {
+          setGlobalError(`Drop import error for ${p}: ${err}`);
+        }
+      }
+      if (count > 0) {
+        await refreshManagedProjects();
+        switchView("projects");
+        showToast(`Imported ${count} project${count > 1 ? "s" : ""} via drag and drop.`);
+      }
+    });
+
+    listen("audoka-session-ended", async (event) => {
+      const payload = event.payload || {};
+      setSessionBanner(null);
+      showToast(payload.message || "Ableton session ended.");
+      await refreshManagedProjects();
+      await runAudit();
+    });
+  }
 }
 
 function setupNavigationAndToolbar() {
@@ -438,13 +796,16 @@ function setupBackupControls() {
   document.querySelectorAll(".chip-btn").forEach((chip) => {
     chip.addEventListener("click", () => {
       document.getElementById("input-repo").value = chip.dataset.repoPreset;
+      updateVaultNote();
     });
   });
 
+  document.getElementById("input-repo").addEventListener("input", updateVaultNote);
+  document.getElementById("input-pass").addEventListener("input", updateVaultNote);
+
   async function runSnap(dryRun) {
     if (!invoke) return;
-    const repo = document.getElementById("input-repo").value.trim();
-    const password = document.getElementById("input-pass").value;
+    const { repo, password } = getVaultCredentials();
     const extraProjectRoots = parseCommaPaths(
       document.getElementById("input-project-roots").value
     );
@@ -476,8 +837,7 @@ function setupBackupControls() {
 
   document.getElementById("btn-list-snaps").addEventListener("click", async () => {
     if (!invoke) return;
-    const repo = document.getElementById("input-repo").value.trim();
-    const password = document.getElementById("input-pass").value;
+    const { repo, password } = getVaultCredentials();
     const container = document.getElementById("snapshots-list");
     const log = document.getElementById("backup-output");
     container.className = "list-container empty-state";
@@ -517,8 +877,7 @@ function setupBackupControls() {
 
   document.getElementById("btn-restore").addEventListener("click", async () => {
     if (!invoke) return;
-    const repo = document.getElementById("input-repo").value.trim();
-    const password = document.getElementById("input-pass").value;
+    const { repo, password } = getVaultCredentials();
     const snapshotId = document.getElementById("input-snap-id").value.trim();
     const targetDir = document.getElementById("input-restore-target").value.trim();
     const applyPortablePlugins = document.getElementById("chk-apply-plugins").checked;
@@ -614,6 +973,7 @@ function setupVerifyControls() {
 
 async function init() {
   setupNavigationAndToolbar();
+  setupProjectHubControls();
   setupPluginControls();
   setupExportDialog();
   setupBackupControls();
@@ -621,13 +981,18 @@ async function init() {
 
   if (invoke) {
     try {
-      const [lockDefault, restoreDefault] = await invoke("get_default_paths");
-      document.getElementById("input-export-path").value = lockDefault;
-      document.getElementById("input-lock-path").value = lockDefault;
-      document.getElementById("input-restore-target").value = restoreDefault;
+      const defaults = await invoke("get_default_paths");
+      document.getElementById("input-export-path").value = defaults.lock_default;
+      document.getElementById("input-lock-path").value = defaults.lock_default;
+      document.getElementById("input-restore-target").value = defaults.restore_default;
+      document.getElementById("input-new-proj-parent").value = defaults.projects_parent_default;
+      document.getElementById("input-repo").value = defaults.local_vault_default;
+      document.getElementById("chip-local-vault").dataset.repoPreset = defaults.local_vault_default;
+      updateVaultNote();
     } catch (_) {
       // Ignore if default path lookup fails
     }
+    await refreshManagedProjects();
     runAudit();
   }
 }

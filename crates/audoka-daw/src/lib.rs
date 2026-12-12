@@ -126,6 +126,87 @@ pub fn default_ableton_projects_root() -> Option<PathBuf> {
     }
 }
 
+pub fn user_audio_presets_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        dirs::home_dir().map(|h| h.join("Library/Audio/Presets"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+/// Finds the newest installed Ableton Live `.app` bundle in `/Applications` on macOS.
+pub fn find_ableton_app_bundle() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let apps = Path::new("/Applications");
+        let mut found: Vec<PathBuf> = std::fs::read_dir(apps)
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .map(|n| {
+                        let s = n.to_string_lossy();
+                        s.starts_with("Ableton Live") && s.ends_with(".app")
+                    })
+                    .unwrap_or(false)
+            })
+            .collect();
+        found.sort();
+        found.pop()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+/// Launches Ableton Live natively on macOS, optionally opening a specific `.als` Live Set.
+pub fn launch_ableton(project_als: Option<&Path>) -> Result<String, DawError> {
+    #[cfg(target_os = "macos")]
+    {
+        let app_bundle = find_ableton_app_bundle().ok_or_else(|| DawError::CommandFailed {
+            command: "open -a Ableton Live".to_string(),
+            source: std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "No Ableton Live .app bundle found in /Applications",
+            ),
+        })?;
+
+        let mut cmd = std::process::Command::new("open");
+        cmd.arg("-a").arg(&app_bundle);
+        if let Some(als) = project_als {
+            if als.exists() {
+                cmd.arg(als);
+            }
+        }
+        let out = cmd.output().map_err(|source| DawError::CommandFailed {
+            command: format!("open -a {}", app_bundle.display()),
+            source,
+        })?;
+        if !out.status.success() {
+            return Err(DawError::CommandFailed {
+                command: format!("open -a {}", app_bundle.display()),
+                source: std::io::Error::other(
+                    String::from_utf8_lossy(&out.stderr).into_owned(),
+                ),
+            });
+        }
+        Ok(app_bundle.display().to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = project_als;
+        Err(DawError::CommandFailed {
+            command: "launch_ableton".to_string(),
+            source: std::io::Error::new(std::io::ErrorKind::Unsupported, "macOS only"),
+        })
+    }
+}
+
 pub fn discover_preferences_paths() -> Vec<PathBuf> {
     let mut out = Vec::new();
 

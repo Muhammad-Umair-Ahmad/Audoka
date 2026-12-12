@@ -1,3 +1,5 @@
+pub mod projects;
+
 use audoka_als::{discover_als_files, parse_als_files_parallel};
 use audoka_core::{
     host_cpu_arch, AudokaLock, InstalledPlugin, PluginFormat, PortabilityClass, LOCKFILE_VERSION,
@@ -90,7 +92,7 @@ pub fn check_tool_available(bin: &'static str) -> Result<(), BackupError> {
     }
 }
 
-fn ensure_tools_ready(cfg: &BackupConfig) -> Result<(), BackupError> {
+pub(crate) fn ensure_tools_ready(cfg: &BackupConfig) -> Result<(), BackupError> {
     check_tool_available("restic")?;
     if cfg.repository.trim().starts_with("rclone:") {
         check_tool_available("rclone")?;
@@ -98,7 +100,7 @@ fn ensure_tools_ready(cfg: &BackupConfig) -> Result<(), BackupError> {
     Ok(())
 }
 
-fn restic_command(cfg: &BackupConfig) -> Command {
+pub(crate) fn restic_command(cfg: &BackupConfig) -> Command {
     let mut cmd = Command::new("restic");
     cmd.env("RESTIC_REPOSITORY", cfg.repository.trim())
         .env("RESTIC_PASSWORD", &cfg.password);
@@ -401,7 +403,7 @@ pub fn install_restored_portable_plugin(
     Ok(dest)
 }
 
-fn is_restic_repo_initialized(cfg: &BackupConfig) -> Result<bool, BackupError> {
+pub(crate) fn is_restic_repo_initialized(cfg: &BackupConfig) -> Result<bool, BackupError> {
     let check = restic_command(cfg)
         .args(["cat", "config"])
         .output()
@@ -412,7 +414,7 @@ fn is_restic_repo_initialized(cfg: &BackupConfig) -> Result<bool, BackupError> {
     Ok(check.status.success())
 }
 
-fn ensure_restic_repo_initialized(cfg: &BackupConfig) -> Result<(), BackupError> {
+pub(crate) fn ensure_restic_repo_initialized(cfg: &BackupConfig) -> Result<(), BackupError> {
     if is_restic_repo_initialized(cfg)? {
         return Ok(());
     }
